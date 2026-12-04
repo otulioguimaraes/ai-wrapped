@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+*.log
+dados/
+node_modules/
+*.html.bak
+config.local.json

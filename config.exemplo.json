@@ -1,0 +1,16 @@
+{
+  "promptsMaquina": [
+    "^<command-message>minha-rotina",
+    "^Leia o arquivo /caminho/das/tarefas/"
+  ],
+  "ignorarPrompts": [
+    "prompt de teste de algum plugin"
+  ],
+  "perfisAutomacao": [
+    "claude2",
+    "codex2"
+  ],
+  "ignorarComandos": [
+    "minha-ronda-agendada"
+  ]
+}
