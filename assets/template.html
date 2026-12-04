@@ -7,7 +7,7 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
 :root{
   --cream:#F3EEE3; --ink:#161412; --orange:#E2653A; --lime:#C8F43A; --violet:#6C4BFF; --pink:#FF7AB8;
@@ -138,7 +138,7 @@ body{display:grid;place-items:center;transition:background .8s ease}
 .paused-ind span{background:rgba(0,0,0,.55);color:#fff;font:700 3cqw/1 var(--mono);padding:3cqw 5cqw;border-radius:99cqw;letter-spacing:.1em}
 </style>
 <style>
-#brandline{display:inline-flex;align-items:center;gap:.6em}
+#brandline,.brandline-x{display:inline-flex;align-items:center;gap:.6em}
 .aclogo{display:inline-block;height:1.05em;aspect-ratio:858/111;background:currentColor;-webkit-mask:url(__ACELERA_LOGO_BRANCO__) center/contain no-repeat;mask:url(__ACELERA_LOGO_BRANCO__) center/contain no-repeat}
 .acsep{display:inline-block;width:.12em;height:1em;background:currentColor;opacity:.45;border-radius:1em}
 /* carta da personalidade (estilo card game, desenho original) */
@@ -153,6 +153,9 @@ body{display:grid;place-items:center;transition:background .8s ease}
 .tcard .tc-type{font:800 2.5cqw var(--mono);margin-bottom:.6cqw}
 .tcard .tc-desc{font:500 2.6cqw/1.25 var(--body,inherit)}
 .tcard .tc-stats{display:flex;justify-content:flex-end;gap:3cqw;font:800 2.8cqw var(--mono);border-top:.3cqw solid #8A6A2B;margin-top:1cqw;padding-top:.6cqw}
+.export *{animation:none!important;transition:none!important}
+.export .a,.export .pop,.export .slideL,.export .fade,.export .heat i,.export .books i,.export .cal i{opacity:1!important;transform:none!important}
+.export .slide{opacity:1!important}
 .tcard .tc-serial{position:absolute;left:3cqw;bottom:.7cqw;font:700 1.8cqw var(--mono);color:rgba(255,255,255,.85)}
 </style>
 </head>
@@ -754,6 +757,7 @@ add({ id: 'summary', theme: 'ink', dur: 0, energy: 1, html: () => `
     <img class="cardimg mt1 pop" style="--d:.2s" id="cardImg" alt="Cartão-resumo do seu AI Wrapped">
     <div class="swatches" id="swatches"></div>
     <div class="actions"><button id="saveBtn">Salvar imagem</button><button class="ghost" id="shareBtn">Compartilhar</button><button class="ghost" id="replayBtn">Ver de novo</button></div>
+    <div class="actions" style="margin-top:1.6cqw"><button class="ghost" id="zipBtn">Baixar todos os slides (.zip)</button></div>
     ${D.coverage?.partial ? `<div class="foot" style="text-align:center;margin-top:2.4cqw">Seu histórico do Claude Code começa em ${dateLong(D.coverage.codeFirstDay || D.coverage.firstDay)}. O Claude Code apaga sessões com mais de 30 dias; "cleanupPeriodDays": 400 em ~/.claude/settings.json guarda o ano todo.</div>` : ''}
     
     <div class="unofficial"><span class="aclogo" role="img" aria-label="Acelera IA" style="display:block;height:3.4cqw;margin:1cqw auto 0"></span></div>
@@ -819,7 +823,9 @@ const Card = (() => {
   function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
   async function render(el) { const c = await draw(); blob = await new Promise(r => c.toBlob(r, 'image/png')); const img = el.querySelector('#cardImg'); if (img.src) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(blob); }
   return {
+    get blob() { return blob; },
     mount(el) {
+      el.querySelector('#zipBtn').onclick = e => { e.stopPropagation(); Exporter.run(e.currentTarget); };
       const sw = el.querySelector('#swatches');
       sw.innerHTML = THEMES.map((t, i) => `<button style="background:${t.bg}" class="${i === theme ? 'on' : ''}" data-i="${i}" aria-label="${t.name} theme"></button>`).join('');
       sw.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); theme = +b.dataset.i; sw.querySelectorAll('button').forEach(z => z.classList.toggle('on', z === b)); render(el); Music.tap(); });
@@ -831,6 +837,58 @@ const Card = (() => {
       render(el);
     },
   };
+})();
+
+/* ============================== exportar todos os slides (.zip) ============================== */
+// Bibliotecas abertas carregadas só no clique: html-to-image (MIT) e JSZip (MIT/GPLv3).
+const Exporter = (() => {
+  const carregar = src => new Promise((ok, erro) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => erro(new Error('sem internet para baixar ' + src.split('/').pop())); document.head.appendChild(sc); });
+  const PULAR = new Set(['cover', 'quiz', 'summary', 'model-tease', 'persona-tease']);
+  async function run(btn) {
+    if (btn.disabled) return;
+    const rotulo = btn.textContent; btn.disabled = true;
+    const W = 540, H = 960;
+    const box = document.createElement('div');
+    box.className = 'stage export';
+    box.style.cssText = `position:relative;width:${W}px;height:${H}px;max-width:none;aspect-ratio:auto;border-radius:0;box-shadow:none`;
+    const moldura = document.createElement('div'); // esconde o slide sem tirá-lo da tela (fora da tela a imagem sai vazia)
+    moldura.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none';
+    moldura.appendChild(box);
+    try {
+      btn.textContent = 'Preparando…';
+      if (!window.htmlToImage) await carregar('https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js');
+      if (!window.JSZip) await carregar('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+      document.body.appendChild(moldura);
+      const zip = new JSZip();
+      const lista = S.filter(x => !PULAR.has(x.id));
+      const marca = document.querySelector('#brandline').outerHTML.replace('id="brandline"', 'class="brandline-x"');
+      let n = 0;
+      for (const sl of lista) {
+        n++; btn.textContent = `Gerando ${n} de ${lista.length}…`;
+        const pal = P[sl.theme];
+        box.style.background = pal.bg; box.style.color = pal.fg;
+        box.innerHTML = `<section class="slide active" style="background:${pal.bg};color:${pal.fg}">${sl.html()}</section><div class="chrome" style="color:${pal.fg}">${marca}</div>`;
+        const el = box.querySelector('.slide');
+        try { if (sl.enter && !sl.quiz) sl.enter(el); } catch {}
+        el.querySelectorAll('[data-count]').forEach(x => x.textContent = fmt(+x.dataset.count || 0));
+        el.querySelectorAll('[data-w]').forEach(f => f.style.width = f.dataset.w + '%');
+        await new Promise(r => setTimeout(r, 80));
+        const png = await htmlToImage.toBlob(box, { pixelRatio: 2, width: W, height: H, backgroundColor: pal.bg });
+        zip.file(`${String(n).padStart(2, '0')}-${sl.id}.png`, png);
+      }
+      if (Card.blob) zip.file(`${String(n + 1).padStart(2, '0')}-cartao.png`, Card.blob);
+      btn.textContent = 'Compactando…';
+      const arq = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = `ai-wrapped-${YEAR}-slides.zip`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      btn.textContent = `Pronto: ${n + (Card.blob ? 1 : 0)} imagens`;
+      setTimeout(() => { btn.textContent = rotulo; }, 4000);
+    } catch (e) {
+      btn.textContent = 'Não deu: ' + e.message;
+      setTimeout(() => { btn.textContent = rotulo; }, 6000);
+    } finally { moldura.remove(); btn.disabled = false; }
+  }
+  return { run };
 })();
 
 /* ============================== player ============================== */

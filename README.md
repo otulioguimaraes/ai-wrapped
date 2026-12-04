@@ -8,6 +8,24 @@ DeepSeek e pi) e monta uma história de uns 20 slides, com trilha sonora e um ca
 
 *Imagens geradas no modo demonstração (`?demo=1`), com dados inventados.*
 
+## Jeito mais fácil: cole isto na sua IA
+
+Funciona no Claude Code, no Codex ou em qualquer agente com terminal. Copie o bloco inteiro e cole:
+
+```text
+Instale e rode o AI Wrapped para mim: https://github.com/otulioguimaraes/ai-wrapped
+
+1. Clone o repositório em ~/ai-wrapped-app. Se a pasta já existir, rode git pull nela.
+2. Leia o README.md e o SKILL.md do repositório antes de rodar.
+3. Confira se eu tenho Node 22.15 ou mais novo e sqlite3. Se faltar algo, me diga como instalar e pare.
+4. Pergunte meu primeiro nome, se você não souber, e rode: ~/ai-wrapped-app/rodar.sh --name <meu nome>
+5. Quando terminar, abra a página no navegador e me dê um resumo curto: horas com IA (minhas e dos agentes), valor a preço de API e a IA que mais usei. Não conte qual é a minha personalidade: ela é a surpresa do final.
+
+Tudo roda no meu computador. Não envie meus dados para nenhum serviço.
+```
+
+No fim da página, o botão **Baixar todos os slides (.zip)** gera uma imagem 1080×1920 de cada slide, pronta para story.
+
 ## O que aparece
 
 - **Horas com IA**, separando as horas **com você no comando** das horas de **agentes trabalhando sozinhos** (loops, automações, rotinas).
@@ -19,6 +37,7 @@ DeepSeek e pi) e monta uma história de uns 20 slides, com trilha sonora e um ca
 - **Top %:** onde você está contra a referência pública de uso.
 - **Skills e comandos mais usados**, gêneros de trabalho, linguagens, relógio de uso, maior dia e "recibos" (quantas vezes você disse por favor, apertou Esc etc.).
 - **Sua personalidade de IA**, numa carta ilustrada (12 tipos), e o **cartão final** em 1080×1920, que não mostra nomes de projeto nem texto de prompt.
+- **Baixar todos os slides:** um `.zip` com uma imagem 1080×1920 de cada slide. As bibliotecas `html-to-image` e `JSZip` (código aberto) só são baixadas quando você clica.
 
 ## Instalar e rodar
 
@@ -99,7 +118,7 @@ Copie `config.exemplo.json` para `config.local.json`. Esse arquivo fica fora do 
 
 ## Privacidade
 
-- **Tudo roda localmente.** As exceções são o `ccusage`, que baixa a tabela de preços, e o `ssh` para o servidor, se você usar `SERVIDOR`.
+- **Tudo roda localmente.** As exceções são o `ccusage`, que baixa a tabela de preços, o `ssh` para o servidor, se você usar `SERVIDOR`, e o botão de download, que baixa duas bibliotecas de CDN (jsDelivr e cdnjs) para gerar as imagens no navegador.
 - **O `ccusage` tem telemetria anônima ligada por padrão.** Para desligar: `npx ccusage@latest telemetry disable`.
 - **A página traz nomes de pasta dos seus projetos.** Ela não traz o texto de nenhum prompt.
 - **O cartão final não mostra nomes de projeto nem prompts.** É a parte feita para postar.
