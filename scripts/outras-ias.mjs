@@ -97,7 +97,7 @@ function sqlite(db, sql) {
 const MAQUINA = /^(<task-notification|<system-reminder|<command-name>\/loop|<<autonomous|\[SYSTEM|This session is being continued|Caveat: The messages below|<local-command-stdout>|<heartbeat>|<recommended_plugins>|You are (?:a |an |the )?(?:judge|reviewer|evaluator|grader|extractor)|Você é (?:o |a |um |uma )?(?:juiz|advisor|extrator|estrategista|revisor|executor|avaliador))/;
 const MAQUINA_LOCAL = (CONFIG.promptsMaquina || []).map(r => new RegExp(r));
 const IGNORAR = new Set((CONFIG.ignorarPrompts || []).map(t => t.trim()));
-function promptHumano(texto, contagem) {
+export function promptHumano(texto, contagem) {
   const t = String(texto || '').trimStart();
   if (!t || MAQUINA.test(t) || MAQUINA_LOCAL.some(r => r.test(t)) || IGNORAR.has(t.trim())) return false;
   const k = t.slice(0, 200); contagem[k] = (contagem[k] || 0) + 1;

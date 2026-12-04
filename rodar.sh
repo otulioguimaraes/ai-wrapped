@@ -23,6 +23,7 @@ echo "ccusage (todas as IAs)…" >&2
 CLAUDE_CONFIG_DIR="$DIRS" $CCU daily --json --by-agent --since "${ANO}-01-01" > "$D/ccusage-daily.json"
 echo "ccusage (só a pasta principal do Claude: régua da estimativa)…" >&2
 CLAUDE_CONFIG_DIR="$HOME/.claude" $CCU claude daily --json --since "${ANO}-01-01" > "$D/ccusage-claude-principal.json"
+CLAUDE_CONFIG_DIR="$HOME/.claude" $CCU claude session --json --since "$(date -v-31d +%Y%m%d 2>/dev/null || date -d '31 days ago' +%Y%m%d)" > "$D/ccusage-claude-sessoes.json" || true
 
 EXTRA=()
 for d in "$PERFIS"/codex*/; do
@@ -42,6 +43,7 @@ if [ -n "${SERVIDOR:-}" ]; then
 fi
 
 ARGS=(--usage "$D/ccusage-daily.json" --claude-principal "$D/ccusage-claude-principal.json")
+[ -s "$D/ccusage-claude-sessoes.json" ] && ARGS+=(--claude-sessoes "$D/ccusage-claude-sessoes.json")
 [ ${#EXTRA[@]} -gt 0 ] && ARGS+=(--usage-extra "$(IFS=,; echo "${EXTRA[*]}")")
 [ ${#SRV[@]} -gt 0 ] && ARGS+=(--usage-servidor "$(IFS=,; echo "${SRV[*]}")")
 [ ${#HRS[@]} -gt 0 ] && ARGS+=(--horas-remotas "$(IFS=,; echo "${HRS[*]}")")

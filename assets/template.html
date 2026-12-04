@@ -700,7 +700,7 @@ if ((D.value?.usd || 0) > 0) {
       <div class="h3 a mt2" style="--d:1.3s">Dá uns US$ ${fmt(D.value.perActiveDay)} por dia de uso, em ${short(T.tokens)} tokens.</div>
       ${D.usage?.partes ? `<div class="rank mt2">${[['Medido no Mac', D.usage.partes.medidoMac], ['Medido no servidor', D.usage.partes.medidoServidor], ['Claude apagado (est.)', D.usage.partes.estimadoClaudeApagado], ['Sem preço (est.)', D.usage.partes.estimadoSemPreco]].filter(x => x[1] > 0).map((x, i) => `<div class="row slideL" style="--d:${1.6 + i*.15}s;padding:1cqw 0"><span class="t"><b style="font-size:4cqw">${x[0]}</b></span><span class="small" style="opacity:1;font-weight:800">${usd(x[1])}</span></div>`).join('')}</div>` : ''}
       <div class="spacer"></div>
-      <div class="foot a" style="--d:1.8s">${AIS ? 'Medido pelo ccusage (tokens × preço de tabela de cada modelo). Claude apagado = prompts digitados × ' + (D.usage?.regua ? 'US$ ' + String(D.usage.regua.usdPorPrompt).replace('.', ',') + ' por prompt (custo médio dos últimos 30 dias)' : 'custo médio por prompt') + '. Quem usa assinatura não paga isso.' : 'Estimativa: tokens × preço de tabela da Anthropic. Quem usa assinatura não paga isso.'}</div>
+      <div class="foot a" style="--d:1.8s">${AIS ? 'Medido pelo ccusage (tokens × preço de tabela de cada modelo). Claude apagado = prompts digitados × ' + (D.usage?.regua ? 'US$ ' + String(D.usage.regua.usdPorPrompt).replace('.', ',') + ' por prompt, só nos dias sem conversa guardada' : 'custo médio por prompt') + '. Quem usa assinatura não paga isso.' : 'Estimativa: tokens × preço de tabela da Anthropic. Quem usa assinatura não paga isso.'}</div>
     </div>` });
 }
 

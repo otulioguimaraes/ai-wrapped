@@ -91,8 +91,8 @@ Depois é só digitar `/ai-wrapped` no Claude Code.
 |---|---|
 | Medido | `ccusage` desta máquina, mais os perfis `codex*` da pasta de perfis (`CODEX_HOME`) |
 | Medido no servidor | `ccusage` da máquina em `SERVIDOR`, por `ssh` |
-| Claude apagado (estimado) | Prompts digitados × custo médio por prompt da pasta principal do Claude nos últimos 30 dias. Mês a mês, conta só o que falta além do que o `ccusage` ainda achou |
-| Sem preço (estimado) | Tokens de modelos sem preço × o preço que o próprio `ccusage` aplica ao mesmo modelo em outra ferramenta. Se não houver, vale a tabela `REF` em `scripts/wrapped.mjs` |
+| Claude apagado (estimado) | Só nos dias em que você digitou prompts e o `ccusage` não achou nenhum custo de Claude nesta máquina (conversas apagadas). Cada dia vale prompts digitados × custo por prompt, com teto. O custo por prompt vem das sessões dos últimos 30 dias em que você digitou algo (sem `claude -p`, rotinas e loops). O teto é o percentil 90 do custo diário dessa janela |
+| Sem preço (estimado) | Tokens de modelos sem preço × o preço que o próprio `ccusage` aplica ao mesmo modelo em outra ferramenta. O preço aprendido só vale se reproduzir o custo real do `ccusage` com erro de até 15%. Se não houver, vale a tabela `REF` em `scripts/wrapped.mjs` |
 
 O **top %** compara o custo médio por dia ativo com a referência publicada pela Anthropic para o Claude Code: média de US$ 13 por dia, e 90% das pessoas gastam menos de US$ 30. A comparação usa uma curva log-normal. É uma estimativa, e o slide diz isso.
 

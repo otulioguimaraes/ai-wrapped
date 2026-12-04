@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { execSync, spawn } from 'node:child_process';
 import { scanChatExport } from './chat-export.mjs';
-import { scanOtherTools, TOOLS, CONFIG } from './outras-ias.mjs';
+import { scanOtherTools, TOOLS, CONFIG, promptHumano } from './outras-ias.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(HERE, '..');
@@ -33,6 +33,7 @@ const lista = v => (v && v !== true ? String(v).split(',').map(x => x.trim()).fi
 const USAGE_SERVIDOR = lista(arg('usage-servidor', null));      // ccusage rodado em outra máquina (ex.: um servidor)
 const USAGE_EXTRA = lista(arg('usage-extra', null));            // ccusage de perfis extras desta máquina (ex.: codex2)
 const HORAS_REMOTAS = lista(arg('horas-remotas', null));        // saída do remoto-horas.mjs (minutos de agentes em outra máquina)
+const CLAUDE_SESSOES = (v => (v && v !== true ? String(v) : null))(arg('claude-sessoes', null)); // `ccusage claude session --json` da pasta principal
 const CLAUDE_PRINCIPAL = (v => (v && v !== true ? String(v) : null))(arg('claude-principal', null)); // ccusage só da pasta principal do Claude (régua da estimativa)
 const log = (...a) => process.stderr.write(a.join(' ') + '\n');
 
@@ -333,7 +334,10 @@ if (USAGE) {
   for (const [bm, xs] of Object.entries(porBase)) {
     const A4 = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]], y = [0,0,0,0];
     for (const x of xs) { const v = [x.in, x.out, x.cr, x.cw].map(t => t / 1e6); for (let i = 0; i < 4; i++) { y[i] += v[i] * x.cost; for (let j = 0; j < 4; j++) A4[i][j] += v[i] * v[j]; } }
-    const pr = resolver(A4, y); if (pr.every(v => v >= 0) && pr.some(v => v > 0)) precoAprendido[bm] = pr;
+    const pr = resolver(A4, y);
+    const real = xs.reduce((s2, x) => s2 + x.cost, 0), prev = xs.reduce((s2, x) => s2 + (x.in * pr[0] + x.out * pr[1] + x.cr * pr[2] + x.cw * pr[3]) / 1e6, 0);
+    // só vale se os 4 preços forem plausíveis e reproduzirem o custo real do ccusage (±15%)
+    if (pr.every(v => v >= 0 && v <= 300) && pr.some(v => v > 0) && real > 0 && Math.abs(prev / real - 1) <= 0.15) precoAprendido[bm] = pr;
   }
   let estSemPreco = 0; const semPrecoUsados = {};
   for (const x of fontes) if (!x.cost && (x.in + x.out + x.cr + x.cw) > 0) {
@@ -356,35 +360,63 @@ if (USAGE) {
     custo += x.cost; if (x.origem === 'servidor') custoServidor += x.cost; tIn += x.in; tOut += x.out; tCR += x.cr; tCW += x.cw; if (x.cost > 0) dias.add(x.dia);
   }
 
-  // Claude apagado: prompts digitados × custo por prompt da pasta principal nos últimos 30 dias.
+  // Claude apagado: só nos DIAS em que você digitou prompts (history.jsonl / claude-mem) e o ccusage não achou
+  // nenhum custo de Claude nesta máquina (nenhuma pasta). Esses dias tiveram as conversas apagadas.
+  // Régua: mediana do custo por prompt digitado, dia a dia, nos últimos 30 dias da pasta principal.
+  // Cada dia estimado tem teto: o percentil 90 do custo diário da janela.
   let estClaude = 0, regua = null; const estClaudeMes = {};
   if (CLAUDE_PRINCIPAL && fs.existsSync(CLAUDE_PRINCIPAL)) {
     const cp = linhasUso(CLAUDE_PRINCIPAL, 'claude').out;
     const custoDia = {}; for (const x of cp) custoDia[x.dia] = (custoDia[x.dia] || 0) + x.cost;
-    const promptsDia = {}; const vistosP = new Set();
-    const addP = (ts, txt) => { const k = ts + '|' + txt; if (vistosP.has(k)) return; vistosP.add(k); const d = new Date(ts); if (d.getFullYear() !== YEAR) return; const dk = dayKey(d); promptsDia[dk] = (promptsDia[dk] || 0) + 1; };
-    try { for (const l of fs.readFileSync(path.join(CLAUDE_DIRS[0], 'history.jsonl'), 'utf8').split('\n')) { try { const o = JSON.parse(l); addP(Number(o.timestamp), o.display); } catch {} } } catch {}
+    const claudeMacDia = {}; for (const x of fontes) if (x.origem === 'mac' && (AG[x.agent] || x.agent) === 'claude') claudeMacDia[x.dia] = (claudeMacDia[x.dia] || 0) + x.cost;
+    const promptsPrincipal = {}, promptsTodos = {}, promptsSessao = {}; const vistosP = new Set(), contP = {};
+    const addP = (ts, txt, grupo, principal) => {
+      const d = new Date(ts); if (!(ts > 0) || d.getFullYear() !== YEAR) return;
+      const k = ts + '|' + txt; if (vistosP.has(k)) return; vistosP.add(k);
+      const dk = dayKey(d); const c = (contP[grupo + '|' + dk] ||= {});
+      if (!promptHumano(txt, c)) return; // mesmo filtro das horas: prompt de máquina e texto repetido não contam
+      promptsTodos[dk] = (promptsTodos[dk] || 0) + 1; if (principal) { promptsPrincipal[dk] = (promptsPrincipal[dk] || 0) + 1; promptsSessao[grupo] = (promptsSessao[grupo] || 0) + 1; }
+    };
+    try { for (const l of fs.readFileSync(path.join(CLAUDE_DIRS[0], 'history.jsonl'), 'utf8').split('\n')) { try { const o = JSON.parse(l); addP(Number(o.timestamp), o.display, o.sessionId || o.project || 'h', true); } catch {} } } catch {}
     if (CLAUDE_MEM && fs.existsSync(CLAUDE_MEM)) {
       try { const tmp = path.join(os.tmpdir(), `ai-wrapped-mem2-${process.pid}.db`); fs.copyFileSync(CLAUDE_MEM, tmp);
-        for (const o of JSON.parse(execSync(`sqlite3 -json "${tmp}" "select prompt_text as t, created_at_epoch as e from user_prompts"`, { maxBuffer: 1 << 28 }).toString() || '[]')) if (!(CONFIG.ignorarPrompts || []).includes(String(o.t || '').trim())) addP(Number(o.e), o.t);
+        for (const o of JSON.parse(execSync(`sqlite3 -json "${tmp}" "select prompt_text as t, created_at_epoch as e from user_prompts"`, { maxBuffer: 1 << 28 }).toString() || '[]')) addP(Number(o.e), o.t, 'mem', false);
         fs.rmSync(tmp, { force: true }); } catch {}
     }
     const hoje = new Date(); const janela = [];
     for (let i = 1; i <= 30; i++) janela.push(dayKey(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - i)));
-    const cJ = janela.reduce((a, k) => a + (custoDia[k] || 0), 0), pJ = janela.reduce((a, k) => a + (promptsDia[k] || 0), 0);
-    if (pJ > 50 && cJ > 0) {
-      regua = { usdPorPrompt: cJ / pJ, dias: 30, custo: Math.round(cJ), prompts: pJ };
-      const mesC = {}, mesP = {};
-      for (const [k, v] of Object.entries(custoDia)) mesC[k.slice(0, 7)] = (mesC[k.slice(0, 7)] || 0) + v;
-      for (const [k, v] of Object.entries(promptsDia)) if (!janela.includes(k)) mesP[k.slice(0, 7)] = (mesP[k.slice(0, 7)] || 0) + v;
-      // mês a mês: o que falta é o estimado menos o que o ccusage ainda achou (nunca negativo)
-      const inicioJanela = janela.at(-1);
-      for (const [mes, np] of Object.entries(mesP)) {
-        if (mes >= inicioJanela.slice(0, 7)) continue; // meses da janela já estão medidos
-        const est = np * regua.usdPorPrompt, med = mesC[mes] || 0, falta = Math.max(0, est - med);
-        if (falta > 0) { estClaudeMes[mes] = Math.round(falta); estClaude += falta; }
+    const diasBons = janela.filter(k => (promptsPrincipal[k] || 0) >= 5 && (custoDia[k] || 0) > 0);
+    const mediana = a => { const b = [...a].sort((x, y) => x - y); return b.length ? (b.length % 2 ? b[(b.length - 1) / 2] : (b[b.length / 2 - 1] + b[b.length / 2]) / 2) : 0; };
+    // Régua preferida: custo só das sessões em que você digitou (as que aparecem no history.jsonl), dividido
+    // pelos prompts delas. Assim `claude -p`, rotinas e loops sem prompt seu não inflam o custo por prompt.
+    let porSessao = null;
+    if (CLAUDE_SESSOES && fs.existsSync(CLAUDE_SESSOES)) {
+      try {
+        const ini = janela.at(-1); let c = 0, n = 0;
+        for (const x of (j => j.sessions || j.session || [])(JSON.parse(fs.readFileSync(CLAUDE_SESSOES, 'utf8')))) {
+          const sid = String(x.period || x.sessionId || ''); const ult = String(x.metadata?.lastActivity || x.lastActivity || '').slice(0, 10);
+          if (!promptsSessao[sid] || !(ult >= ini)) continue;
+          c += x.totalCost || 0; n += promptsSessao[sid];
+        }
+        if (n >= 50 && c > 0) porSessao = { usd: c / n, custo: c, prompts: n };
+      } catch {}
+    }
+    if (diasBons.length >= 7 || porSessao) {
+      const porPrompt = porSessao ? porSessao.usd : mediana(diasBons.map(k => custoDia[k] / promptsPrincipal[k]));
+      const custos = diasBons.map(k => Math.min(custoDia[k], promptsPrincipal[k] * porPrompt)).sort((a, b) => a - b);
+      const teto = custos.length ? custos[Math.min(custos.length - 1, Math.floor(custos.length * 0.9))] : Infinity;
+      regua = porSessao ? { usdPorPrompt: porPrompt, fonte: 'sessões com prompt digitado', custo: Math.round(porSessao.custo), prompts: porSessao.prompts, tetoDia: Math.round(teto) }
+        : { usdPorPrompt: porPrompt, fonte: 'mediana diária', dias: diasBons.length, custo: Math.round(diasBons.reduce((a, k) => a + custoDia[k], 0)), prompts: diasBons.reduce((a, k) => a + promptsPrincipal[k], 0), tetoDia: Math.round(teto) };
+      let diasEst = 0;
+      for (const [dk, np] of Object.entries(promptsTodos)) {
+        if (janela.includes(dk) || (claudeMacDia[dk] || 0) > 0) continue; // dia com conversa ainda guardada: já está medido
+        const est = Math.min(np * porPrompt, teto); if (!(est > 0)) continue;
+        estClaudeMes[dk.slice(0, 7)] = (estClaudeMes[dk.slice(0, 7)] || 0) + est; estClaude += est; diasEst++;
       }
-      const t = (porTool.claude ||= { usd: 0, tokens: 0, models: {} }); t.usd += estClaude; t.estimado = Math.round(estClaude);
+      for (const m of Object.keys(estClaudeMes)) estClaudeMes[m] = Math.round(estClaudeMes[m]);
+      regua.diasEstimados = diasEst;
+      if (estClaude) { const t = (porTool.claude ||= { usd: 0, tokens: 0, models: {} }); t.usd += estClaude; t.estimado = Math.round(estClaude); }
+      log(`  Claude apagado: ${diasEst} dias sem conversa guardada × até US$ ${porPrompt.toFixed(2)}/prompt (teto US$ ${Math.round(teto)}/dia, régua: ${regua.fonte}) = US$ ${Math.round(estClaude).toLocaleString()}`);
     }
   }
 
